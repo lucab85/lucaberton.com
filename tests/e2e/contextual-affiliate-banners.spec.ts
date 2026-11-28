@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 const offers = [
+  { slug: '40-ai-web-design-tools-ui-inspiration-2026', id: 'buildliy_affiliate', href: 'https://www.buildliy.com/r/4zm2h2', code: '4ZM2H2', company: 'buildliy' },
   { slug: 'google-stitch-pomelli-opal-whisk-ai-tools-2026', id: 'tiiny_host_affiliate', href: 'https://tiiny.host?fpr=luca-97b16e', code: 'LUCA10', company: 'tiiny_host' },
   { slug: 'zernio-vs-publer-vs-postiz-social-media-management', id: 'rizamo_affiliate', href: 'https://refer.rizamo.com/luca', code: 'LUCA10OFF', company: 'rizamo' },
 ];

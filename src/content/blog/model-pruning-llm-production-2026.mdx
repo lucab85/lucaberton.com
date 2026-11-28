@@ -1,0 +1,156 @@
+---
+draft: false
+title: "Prune Your LLM: Smaller, Faster, Cheaper Models for Production"
+seoTitle: "LLM Model Pruning for Production: Smaller, Faster, Cheaper"
+snippet: "Pruning shrinks an LLM: magnitude, structured and knowledge distillation cut size, latency and cost. The trap: sparsity with no sparse-kernel support."
+description: "Prune an LLM for production: magnitude, structured and knowledge-distillation techniques, when each works, the sparse-kernel gotcha, and the eval gate."
+image:
+  src: "/blog/thumbnails/model-pruning-llm-production-2026.jpg"
+  alt: "A dense neural network on the left being pruned to a sparse, smaller network on the right: magnitude, structured and knowledge distillation."
+publishDate: "2026-11-28"
+lastModified: "2026-11-28"
+category: "AI"
+author: "Luca Berton"
+tags: ["AI", "LLM", "Model Pruning", "Sparsity", "Knowledge Distillation", "Quantization", "Edge AI", "LLMOps", "vLLM", "Cost", "Performance", "2026"]
+faq:
+  - question: "What is LLM model pruning?"
+    answer: "Pruning is removing parts of a model that add little to its accuracy, so the model runs smaller, faster and cheaper. In a large language model you prune weights, neurons, attention heads or, in a mixture-of-experts model, whole experts. The remaining model is re-evaluated on your own tasks before you trust it."
+  - question: "Does pruning make an LLM faster?"
+    answer: "Only if the serving stack can exploit the sparsity. Unstructured (magnitude) pruning creates a dense file full of zeros; without a sparse kernel it gives you a smaller download but no speedup. Structured pruning, 2:4 sparsity on Ampere/Hopper, and knowledge distillation produce a model that genuinely runs faster on ordinary hardware."
+  - question: "Pruning or quantization? Should I do both?"
+    answer: "They solve different problems and stack well. Quantization reduces the precision of every weight (for example FP16 to INT8 or INT4). Pruning removes weights or structure entirely. A common pipeline is prune first, then quantize the result, but run your eval gate after each step."
+  - question: "Is knowledge distillation the best technique for production?"
+    answer: "For most production teams, yes. A distilled 'student' is an ordinary dense model that runs anywhere, on any serving stack, with no special kernels. The price is that you train it, which takes compute and a good teacher and dataset."
+---
+
+A customer message that repeats every month: *"The model is great, but it costs a fortune and it's too slow. Can we make it smaller?"*
+
+Usually they mean: can we keep the quality and cut the GPU bill, the latency and the memory footprint? That question has one answer, and it is not "buy a bigger model." It is **prune the model you have**, or **distil a smaller one from it**. This post is the production playbook: which technique to use, when, and the one trap that turns "pruned" into "no faster, just smaller."
+
+## What pruning actually is
+
+A model is a matrix of weights. **Pruning** removes the weights, or the structure, that contribute the least to the output. The surviving model does almost the same thing, with less memory, less arithmetic and, when the hardware can exploit it, less time.
+
+There are three families, and the difference between them is the whole story.
+
+| Technique | What you remove | Resulting model | Runs on ordinary hardware? | Best for |
+|-----------|-----------------|-----------------|----------------------------|----------|
+| **Magnitude (unstructured)** | Individual small weights | Dense file, lots of zeros | Only with a sparse kernel | Research; cheap size reduction |
+| **Structured** | Whole neurons, heads, layers, experts | Smaller dense model | Yes | Production, edge |
+| **Knowledge distillation** | Nothing — you train a new small model | New dense "student" | Yes | Best production ROI |
+
+The first is the cheap, surprising one. The second and third are the ones that pay off in production.
+
+## Unstructured (magnitude) pruning: the trap
+
+Magnitude pruning is the simplest idea: sort the weights by absolute value, zero out the smallest fraction, done. PyTorch does it in one call with `torch.nn.utils.prune`, and academic papers push it to 50% or even 90% sparsity with little accuracy loss.
+
+That "little loss" is measured in a setting you almost certainly do not run in production. Here is the trap, and it is the single most important thing in this post:
+
+> **Unstructured pruning produces a dense file full of zeros. If your serving runtime executes it as a dense matrix, you have a smaller download and *no* speedup. You pruned the file, not the computation.**
+
+Sparsity only becomes speed when a runtime is built to skip the zero multiplications. That means:
+
+- **Structured sparsity** the hardware understands, historically **2:4 sparsity** (two of every four values in each 4-element block are zero), which Ampere and Hopper tensor cores accelerate natively.
+- A **sparse runtime**: TensorRT-LLM, SGLang, or a CPU sparse path (for example the `xNN` / MKL sparse kernels, or PyTorch 2's sparse-attention paths). vLLM's support for structured sparsity is more limited, so check it before you count on it.
+
+The practical rule: **if your serving stack cannot skip the zeros, unstructured magnitude pruning is a size trick, not a performance trick.** Do not deploy it expecting a speedup.
+
+And the accuracy side is real too: beyond low sparsity, magnitude pruning degrades a language model fast, and recovering the loss usually means a fine-tune step. In practice, unstructured pruning is where the research lives, not the production line.
+
+## Structured pruning: smaller *and* faster, on any GPU
+
+Structured pruning removes **whole units**: an entire neuron, an attention head, a layer, a filter, or — in a mixture-of-experts model — entire experts. Because the remaining model is still a dense matrix, it runs on ordinary hardware with no special kernel.
+
+This is the version that ships:
+
+- **Head / layer dropping.** Remove the attention heads or layers that contribute least (measured by their drop in a held-out score). A modern decoder often survives losing a third of its layers with small regression.
+- **Expert pruning in MoE.** This is the highest-leverage structured move in 2026. A mixture-of-experts model routes each token to a few of many experts; you can remove whole experts or cap the number activated per token, cutting compute and memory while keeping the "big model" capacity on the hard tokens.
+- **Width / depth reduction.** Narrow the hidden size or the number of layers, then retrain or fine-tune the survivor to close the gap.
+
+The cost is you have to **measure which units to drop**, and the drop rate is lower than unstructured (you cannot remove a random 90% of neurons). But every bit of reduction is *real compute* you save, on hardware you already run.
+
+For a team, structured pruning is the move when the base model is bigger than your task needs. It is also the natural companion to **fine-tuning on Kubernetes**: shrink the architecture, then fine-tune the survivor on your data. That is the subject of my post on fine-tuning LLMs in production.
+
+## Knowledge distillation: the best ROI, when you can afford to train
+
+Distillation does not prune the big model. It **trains a small "student" to imitate a large "teacher."** The student learns from the teacher's outputs, log-softmax distributions or attention patterns, not just the labels. The result is a new, ordinary, dense small model that runs anywhere.
+
+Why production teams love it:
+
+- **No special kernels.** It is just a smaller dense model. Deploy it on the same vLLM/Triton/NIM stack you use for everything else. No sparse runtime, no 2:4 juggling.
+- **It composes.** Distil *and* prune *and* quantize, in that order, with an eval gate after each step.
+- **It transfers capability.** A 7B student distilled from a 70B teacher routinely beats a 7B trained from scratch on the same data, on tasks where the big model is the ceiling.
+
+The price is training: you need a teacher, a good distillation dataset (realistic, on-domain, ideally with the teacher's soft targets), and compute for the student run. For a model you serve at scale, that compute pays for itself quickly. If you do not control training, you cannot distil — and that is fine; use structured pruning or, simplest of all, just pick a smaller base model.
+
+## Pruning, quantization, and the order that works
+
+Pruning and quantization are different levers, and the teams that save the most run both:
+
+- **Pruning** removes structure/weights. **Quantization** shrinks the precision of the survivors (FP16 → INT8 → INT4).
+- The pipeline that works: **prune (or distil) first, then quantize the result.** Pruning a full-precision model and then quantizing is cleaner than the reverse, and gives you a smaller *and* denser model to quantize.
+- Quantization alone is often the biggest single win for inference cost and is where most teams should start. See my INT4/INT8 guide.
+
+Treat each as a separate decision with its own eval. A model that is 4-bit and 30% pruned is not the same as 4-bit and unpruned; measure both.
+
+## The eval gate: do not trust perplexity
+
+This is the part that separates a production model from a demo. After *any* pruning step, you measure the survivor on **your own golden dataset**, not a public benchmark.
+
+- **Perplexity is a weak signal.** A pruned model can hold perplexity on a general corpus and still collapse on your domain. Never accept a pruning level on perplexity alone.
+- **Task metrics win.** Classification accuracy, extraction precision/recall, refusal rate, groundedness on your eval set. Run the same golden dataset in CI, like unit tests, and gate every model change on it.
+- **Recover, then prune.** If the model regresses, a short fine-tune on your data often recovers most of the loss. Prune-and-recover beats aggressive one-shot pruning.
+- **Re-eval on the real serving path.** Measure latency, tokens/second and memory *in the runtime you will ship* (vLLM, Triton, NIM), not on a dev box, because sparsity and batching behave differently across them.
+
+One sentence to keep a team honest: **a pruned model is not smaller until you have proven it still passes your tests.**
+
+## When to use which
+
+| Situation | Do this |
+|-----------|---------|
+| Model is bigger than the task needs | **Structured pruning** (drop layers/heads/experts) |
+| You control training and serve at scale | **Knowledge distillation** (best ROI) |
+| You need a fast cost win and have no training | **Quantize first** (INT4/INT8), then consider pruning |
+| You must run on an edge device / limited memory | **Distil or structured-prune, then quantize** |
+| You want the cheapest possible download | Unstructured magnitude pruning, *but expect no speedup without a sparse runtime* |
+
+## The production checklist
+
+- [ ] Did I prune on **structured** units, or am I relying on sparsity my serving stack cannot skip?
+- [ ] Is the result a **dense model I can deploy on my normal vLLM/Triton/NIM stack**, or does it need a special runtime?
+- [ ] Did I **distil or structured-prune, then quantize**, and re-eval after each step?
+- [ ] Is the survivor measured on **my golden dataset**, not perplexity or a public benchmark?
+- [ ] Did I measure **latency, tokens/second and memory in the real serving path**, not a dev box?
+- [ ] Do I have a **prune-and-recover** fine-tune ready if the model regresses?
+- [ ] For an MoE model, did I **prune or cap experts** before touching the dense layers?
+
+---
+
+## In which order should you run it?
+
+1. **Start with quantization.** It is the biggest, safest win for inference cost and needs no training. Most teams stop here or add one more step.
+2. **Distil if you control training.** A small student from a large teacher is the best quality-per-GPU you will get.
+3. **Structured-prune the architecture** when the base is bigger than the task, then recover with a fine-tune.
+4. **Leave unstructured magnitude pruning for the lab.** It is a size trick until you have a runtime that skips the zeros.
+
+In the 8-layer stack of an enterprise AI assistant, pruning and distillation live in **layer one — the model** — but their payoff shows up in layer seven, the cache and router, where a smaller, faster model is what makes a cheap model handle the simple traffic and lets you send only the hard requests to the big one.
+
+---
+
+**Want help with this?** At [OpenEmpower](https://openempower.com) I help enterprise teams ship smaller models in production: distillation, structured pruning and quantization pipelines, with an eval gate in CI so every shrunken model is proven, not just smaller. We run the work on Kubernetes and OpenShift, served with vLLM, Triton or NIM. [Get in touch](https://openempower.com) and tell me which model you are trying to make fit your budget.
+
+## Related Content
+
+- [Quantization for Edge AI: INT4 and INT8](/blog/edge-ai-model-quantization-int4-int8/) — the cheaper-first win, and the step you run *after* pruning.
+- [AI Model Serving on Kubernetes: vLLM, Triton, NIM](/blog/ai-model-serving-kubernetes-vllm-triton-nim-2026/) — where a pruned or distilled model actually runs.
+- [Fine-Tune LLMs on Kubernetes: Distributed Training](/blog/fine-tuning-llm-kubernetes-distributed-training-2026/) — the recovery step when pruning regresses accuracy.
+- [Distributed Inference vs Multi-GPU Inference](/blog/distributed-vs-multi-gpu-inference-2026/) — when you scale out instead of shrinking.
+- [Claude API Pricing 2026](/blog/claude-api-pricing-2026-fable-opus-sonnet-haiku/) — the cost math that makes self-hosted small models competitive.
+- [The 8-Layer Stack of an Enterprise AI Assistant](/blog/enterprise-ai-assistant-8-layer-stack-2026/) — where the model layer sits, and why a smaller model matters most in layer seven.
+
+## About the Author
+
+Luca Berton is a Production AI Expert, Docker Captain and author of eight books. He is the creator of the **Production AI Framework™** and leads [OpenEmpower](https://openempower.com), which helps enterprises build governed AI platforms on Kubernetes and OpenShift. He speaks at KubeCon and Red Hat Summit on production AI.
+
+[Book a consultation](https://calendly.com/lucaberton/)

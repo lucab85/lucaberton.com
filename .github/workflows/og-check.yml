@@ -3,16 +3,38 @@ name: OG / Social Card Check
 on:
   schedule:
     - cron: '11 6 * * *'
+  pull_request:
+    paths:
+      - .github/workflows/og-check.yml
 
 permissions:
   contents: read
 
+concurrency:
+  group: public-og-check-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   og-check:
+    name: Public social-card validation
     runs-on: ubuntu-26.04
-    timeout-minutes: 3
+    timeout-minutes: 10
     steps:
-      - name: Validate Open Graph / link preview
-        uses: lucab85/site-og-check@fb531e79d89c28ef2b3cad3f515c666752add04d
+      - name: Checkout reviewed public validator
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          url: https://lucaberton.com/
+          repository: lucab85/site-og-check
+          ref: fb531e79d89c28ef2b3cad3f515c666752add04d
+          persist-credentials: false
+      - name: Check all eight public sites
+        run: |
+          status=0
+          for site in lucaberton.com copypastelearn.com ansiblepilot.com ansiblebyexample.com udienza.com openempower.com heavenartshop.com; do
+            echo "::group::$site"
+            timeout 60s node validate-og.cjs --url "https://$site/" || status=1
+            echo "::endgroup::"
+          done
+          echo "::group::terraformpilot.com"
+          timeout 60s node validate-og.cjs --url https://terraformpilot.com/ --wait-for-image /og-image.png --poll-timeout 30 || status=1
+          echo "::endgroup::"
+          exit "$status"

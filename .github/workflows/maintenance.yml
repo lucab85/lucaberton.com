@@ -1,0 +1,54 @@
+name: Daily website maintenance
+
+on:
+  schedule:
+    - cron: '41 6 * * *'
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: daily-website-maintenance
+  cancel-in-progress: false
+
+jobs:
+  social-cards:
+    uses: ./.github/workflows/og-check.yml
+    permissions:
+      contents: read
+  design:
+    uses: ./.github/workflows/design-watch.yml
+  live:
+    uses: ./.github/workflows/live-watch.yml
+    secrets:
+      GROUP_REPOS_TOKEN: ${{ secrets.GROUP_REPOS_TOKEN }}
+
+  lighthouse:
+    name: Lighthouse CI (live)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup project
+        uses: ./.github/actions/setup
+        with:
+          install: 'false'
+
+      - name: Run Lighthouse CI against live site
+        env:
+          LHCI_GITHUB_APP_TOKEN: ${{ secrets.LHCI_GITHUB_APP_TOKEN }}
+          LHCI_BASE_URL: https://lucaberton.com
+        run: npx --yes @lhci/cli@0.14.x autorun --config=./lighthouserc.cjs
+
+      - name: Upload Lighthouse reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: lighthouse-reports
+          path: .lighthouseci
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14

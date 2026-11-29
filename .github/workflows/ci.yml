@@ -91,12 +91,36 @@ jobs:
             astro-${{ hashFiles('pnpm-lock.yaml') }}-
 
       - name: Build Astro site
-        run: pnpm build
+        # Profile only the experiment PR with a smaller heap and allocator limits.
+        # Production keeps the existing settings; no Vercel build is triggered.
+        run: |
+          set -o pipefail
+          /usr/bin/time -v -o "$RUNNER_TEMP/astro-build-time.txt" pnpm build
         env:
-          NODE_OPTIONS: --max-old-space-size=12288
+          NODE_OPTIONS: ${{ github.head_ref == 'ops/astro-memory-profile' && '--max-old-space-size=4608' || '--max-old-space-size=12288' }}
+          UV_THREADPOOL_SIZE: ${{ github.head_ref == 'ops/astro-memory-profile' && '2' || '4' }}
+          MALLOC_ARENA_MAX: ${{ github.head_ref == 'ops/astro-memory-profile' && '2' || '0' }}
           PUBLIC_WEB3FORMS_KEY: ${{ secrets.PUBLIC_WEB3FORMS_KEY }}
           PUBLIC_LINKEDIN_PARTNER_ID: ${{ secrets.PUBLIC_LINKEDIN_PARTNER_ID }}
           PUBLIC_POSTHOG_KEY: ${{ secrets.PUBLIC_POSTHOG_KEY }}
+
+      - name: Report build memory and timing
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/astro-build-time.txt" ]; then
+            {
+              echo '### Astro build resource profile'
+              echo 'GNU time reports peak RSS of an individual process, not total concurrent memory.'
+              echo 'A successful run is not proof of an 8 GB machine fit.'
+              echo '~~~'
+              grep -E 'Elapsed|Maximum resident set size|Exit status' "$RUNNER_TEMP/astro-build-time.txt" || true
+              echo '~~~'
+            } >> "$GITHUB_STEP_SUMMARY"
+            cat "$RUNNER_TEMP/astro-build-time.txt"
+          fi
+          if [ -r /sys/fs/cgroup/memory.peak ]; then
+            echo "Runner cgroup peak bytes (includes other work): $(cat /sys/fs/cgroup/memory.peak)" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Validate SEO fixes (built HTML)
         run: node scripts/validate-seo-fixes.cjs

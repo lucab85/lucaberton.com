@@ -368,11 +368,11 @@ async function pool(items, n, fn) { const q = [...items]; await Promise.all(Arra
     checkPage(`page ${p.path}`, res, { isArticle: !!p.article });
   }
   // 6. Sitemap sample
-  let urls = await sitemapUrls();
-  if (!urls.length) rec('FAIL', 'sitemap', 'no URLs found');
+  const sitemap = await sitemapUrls();
+  if (!sitemap.length) rec('FAIL', 'sitemap', 'no URLs found');
   const prefix = cfg.articlePrefix;
-  urls = urls.filter((u) => { try { return new URL(u).host === host; } catch { return false; } });
-  const foreign = (await sitemapUrls()).length - urls.length;
+  const urls = sitemap.filter((u) => { try { return new URL(u).host === host; } catch { return false; } });
+  const foreign = sitemap.length - urls.length;
   if (foreign > 0) rec('WARN', 'sitemap', `${foreign} URLs on another host`);
   // The prefix root (/blog/) and numbered listing pages (/blog/10/) are listings, not articles.
   const isArticlePath = (p) => !!prefix && p.startsWith(prefix) && p.replace(/\/$/, '') !== prefix.replace(/\/$/, '')
@@ -479,15 +479,19 @@ async function pool(items, n, fn) { const q = [...items]; await Promise.all(Arra
   // edge) blocked it on every page (Lighthouse "errors in console", Nov 2026).
   {
     let r = null;
+    let html = '';
     try {
-      r = await fetch(base + '/', { headers: {
+      r = await fetch(base + '/', { signal: AbortSignal.timeout(25000), headers: {
         'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36',
         accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       } });
-    } catch { /* network errors are reported by the home check */ }
+      html = await r.text();
+    } catch (error) {
+      r = null;
+      rec('WARN', 'browser-like CSP check', String(error.message || error));
+    }
     const csp = r?.headers.get('content-security-policy');
     if (r && csp) {
-      const html = await r.text();
       const dirs = {};
       for (const part of csp.split(';')) { const [k, ...v] = part.trim().split(/\s+/); if (k) dirs[k.toLowerCase()] = v; }
       const allowed = dirs['script-src-elem'] || dirs['script-src'] || dirs['default-src'] || [];

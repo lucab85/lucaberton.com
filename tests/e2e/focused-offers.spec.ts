@@ -76,10 +76,16 @@ function expectUtm(href: string, campaign: string, content: string) {
   expect(url.searchParams.get('utm_content')).toBe(content);
 }
 
-async function expectNoStack(page: Page) {
+async function expectNoStack(page: Page, { doctorStrip = false }: { doctorStrip?: boolean } = {}) {
   await expect(page.locator(TOPIC_BANNER)).toHaveCount(0);
   await expect(page.locator('#sticky-cta')).toHaveCount(0);
-  await expect(page.locator('#udienza-slot')).toHaveCount(0);
+  if (doctorStrip) {
+    // Claude Code topic posts keep the free Claude Code Doctor strip (the lead
+    // magnet); without it /claude-code-doctor/ had no inbound links.
+    await expect(page.locator('#udienza-slot a[href="/claude-code-doctor/"]')).toHaveCount(1);
+  } else {
+    await expect(page.locator('#udienza-slot')).toHaveCount(0);
+  }
   await expect(page.locator('[data-sales-offers]')).toHaveCount(0);
   await expect(page.locator('#article-content a[href^="https://www.copypastelearn.com/courses/"]')).toHaveCount(0);
 }
@@ -228,7 +234,7 @@ test.describe('one softer offer on the individual-user posts', () => {
 });
 
 const TOPIC_POSTS = [
-  { slug: 'fix-claude-code-homebrew-macos-node-26-install', offers: ['leanpub_claude_code'], campaigns: ['leanpub-claude-code'] },
+  { slug: 'fix-claude-code-homebrew-macos-node-26-install', offers: ['leanpub_claude_code'], campaigns: ['leanpub-claude-code'], doctorStrip: true },
   { slug: 'nvidia-gpu-operator-mig-partitioning', offers: ['gpu_cluster_review', 'leanpub_kubernetes_ai'], campaigns: [null, 'leanpub-kubernetes-ai'] },
   { slug: 'ansible-automation-platform-upgrade-2-6-eol-timeline-2026', offers: ['aap_upgrade_review', 'leanpub_aap'], campaigns: ['aap-review', 'leanpub-ansible-automation-platform'] },
   { slug: 'ansible-assert-module-guide-2026', offers: ['leanpub_ansible_examples'], campaigns: ['leanpub-ansiblebyexamples'] },
@@ -238,11 +244,11 @@ const TOPIC_POSTS = [
 ];
 
 test.describe('topic default offers at the end of the post', () => {
-  for (const { slug, offers, campaigns } of TOPIC_POSTS) {
+  for (const { slug, offers, campaigns, doctorStrip } of TOPIC_POSTS) {
     test(`${slug}: ${offers.join(' + ')}`, async ({ page }) => {
       const events = await recordEvents(page);
       await page.goto(`/blog/${slug}/`, { waitUntil: 'domcontentloaded' });
-      await expectNoStack(page);
+      await expectNoStack(page, { doctorStrip: !!doctorStrip });
       await expect(page.locator('aside[data-product-banner]')).toHaveCount(0);
       await expect(page.locator(TOPIC_BOX)).toHaveCount(1);
       const links = page.locator(`${TOPIC_BOX} ${MAIN}`);

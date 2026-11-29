@@ -83,6 +83,7 @@ jobs:
         uses: ./.github/actions/setup
 
       - name: Cache Astro build assets
+        if: github.head_ref != 'ops/astro-memory-cold-profile'
         uses: actions/cache@v5
         with:
           path: node_modules/.astro
@@ -95,11 +96,41 @@ jobs:
         # Production keeps the existing settings; no Vercel build is triggered.
         run: |
           set -o pipefail
-          /usr/bin/time -v -o "$RUNNER_TEMP/astro-build-time.txt" pnpm build
+          if [ "${GITHUB_HEAD_REF:-}" != "ops/astro-memory-cold-profile" ]; then
+            /usr/bin/time -v -o "$RUNNER_TEMP/astro-build-time.txt" pnpm build
+            exit $?
+          fi
+          # No restored or previously generated Astro image assets in this test.
+          rm -rf node_modules/.astro
+          python3 - <<'PY'
+          import os, subprocess, time
+          cmd = ["/usr/bin/time", "-v", "-o",
+                 os.path.join(os.environ["RUNNER_TEMP"], "astro-build-time.txt"), "pnpm", "build"]
+          proc = subprocess.Popen(cmd)
+          peak = 0
+          samples = 0
+          while proc.poll() is None:
+              rows = [tuple(map(int, line.split())) for line in
+                      subprocess.check_output(["ps", "-eo", "pid=,ppid=,rss="], text=True).splitlines()]
+              descendants = {proc.pid}
+              while True:
+                  expanded = descendants | {pid for pid, ppid, _ in rows if ppid in descendants}
+                  if expanded == descendants:
+                      break
+                  descendants = expanded
+              peak = max(peak, sum(rss for pid, _, rss in rows if pid in descendants))
+              samples += 1
+              time.sleep(0.5)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              result = f"Cold Astro cache: sampled build-tree RSS peak {peak} KiB ({samples} samples); shared pages can be counted twice."
+              print(result, file=summary)
+              print(result)
+          raise SystemExit(proc.returncode if proc.returncode >= 0 else 128 - proc.returncode)
+          PY
         env:
-          NODE_OPTIONS: ${{ github.head_ref == 'ops/astro-memory-profile' && '--max-old-space-size=4608' || '--max-old-space-size=12288' }}
-          UV_THREADPOOL_SIZE: ${{ github.head_ref == 'ops/astro-memory-profile' && '2' || '4' }}
-          MALLOC_ARENA_MAX: ${{ github.head_ref == 'ops/astro-memory-profile' && '2' || '0' }}
+          NODE_OPTIONS: ${{ github.head_ref == 'ops/astro-memory-cold-profile' && '--max-old-space-size=4608' || '--max-old-space-size=12288' }}
+          UV_THREADPOOL_SIZE: ${{ github.head_ref == 'ops/astro-memory-cold-profile' && '2' || '4' }}
+          MALLOC_ARENA_MAX: ${{ github.head_ref == 'ops/astro-memory-cold-profile' && '2' || '0' }}
           PUBLIC_WEB3FORMS_KEY: ${{ secrets.PUBLIC_WEB3FORMS_KEY }}
           PUBLIC_LINKEDIN_PARTNER_ID: ${{ secrets.PUBLIC_LINKEDIN_PARTNER_ID }}
           PUBLIC_POSTHOG_KEY: ${{ secrets.PUBLIC_POSTHOG_KEY }}

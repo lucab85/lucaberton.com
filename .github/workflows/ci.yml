@@ -1,17 +1,17 @@
 # Single CI/CD pipeline for the Astro site (GitHub Actions only).
 #
 # No duplicated work, build runs ONCE:
-#   {check-links, build (+ SEO validation) -> e2e} -> deploy -> {indexnow, lighthouse}
+#   {check-links, build (+ SEO validation) -> e2e} -> deploy -> indexnow
 #
 # - Runs on every PR (check-links alongside build -> e2e) as a pre-merge gate.
 #   The link audit no longer delays the build; deploy waits for both.
-# - On push to main it continues through deploy + post-deploy notifications.
+# - On push to main it continues through deploy + IndexNow notification.
 # - SEO validation (scripts/validate-seo-fixes.cjs) runs on the built public/ in
 #   the build job, gating the deploy. The git pre-commit hook runs the same
 #   checks in --source-only mode for fast local feedback. Guardrails include:
 #   broken local images, orphan pages (incl. /talk/), draft filters, meta/title
 #   length, and (built-only) that the sitemap excludes meta-refresh redirect stubs.
-# - E2E and Lighthouse reuse the single build artifact (no rebuilds).
+# - E2E reuses the single build artifact; live Lighthouse runs in daily maintenance.
 # - E2E and deploy use sparse checkouts: they get the site from the artifact and
 #   never need static/ (~500 MB of images), which made every full checkout ~25 s.
 # - Caching: pnpm store (setup action), Astro asset cache, Playwright browsers.
@@ -378,33 +378,3 @@ jobs:
               -d "$PAYLOAD")
             echo "${ENGINE}: HTTP ${STATUS}"
           done
-
-  lighthouse:
-    name: Lighthouse CI (live)
-    needs: deploy
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Setup project
-        uses: ./.github/actions/setup
-        with:
-          install: 'false'
-
-      - name: Run Lighthouse CI against live site
-        env:
-          LHCI_GITHUB_APP_TOKEN: ${{ secrets.LHCI_GITHUB_APP_TOKEN }}
-          LHCI_BASE_URL: https://lucaberton.com
-        run: npx --yes @lhci/cli@0.14.x autorun --config=./lighthouserc.cjs
-
-      - name: Upload Lighthouse reports
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: lighthouse-reports
-          path: .lighthouseci
-          if-no-files-found: ignore
-          retention-days: 14

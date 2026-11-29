@@ -1,31 +1,60 @@
 name: Setup project
-description: Set up pnpm, Node.js (with pnpm cache) and install dependencies.
-
+description: Shared, versionable Node.js setup for website CI (npm or pnpm).
 inputs:
   install:
-    description: Whether to run "pnpm install".
-    required: false
+    description: Install locked dependencies
     default: 'true'
-
+  manager:
+    description: Package manager (npm or pnpm)
+    default: pnpm
+  node-version:
+    description: Compatible Node.js version
+    default: '22'
+  node-version-file:
+    description: Optional runtime version file (overrides node-version)
+    default: ''
+  pnpm-version:
+    description: pnpm version; empty uses the packageManager field
+    default: '9'
+  cache:
+    description: Enable lockfile-aware package download cache
+    default: 'true'
+  cache-dependency-path:
+    description: Optional lockfile path or glob
+    default: ''
+  check-latest:
+    description: Resolve latest patch of selected Node version (Astro requires this)
+    default: 'true'
 runs:
   using: composite
   steps:
+    - name: Validate setup parameters
+      shell: bash
+      env:
+        MANAGER: ${{ inputs.manager }}
+      run: |
+        case "$MANAGER" in npm|pnpm) ;; *) echo "::error::Unsupported package manager"; exit 1 ;; esac
     - name: Setup pnpm
+      if: inputs.manager == 'pnpm'
       uses: pnpm/action-setup@v5
       with:
-        version: 9
-
+        version: ${{ inputs.pnpm-version }}
     - name: Setup Node.js
       uses: actions/setup-node@v5
       with:
-        node-version: 22
-        # Astro 7 needs Node >=22.23.4. Without check-latest, setup-node takes the
-        # runner image's cached 22.x, and some images still ship 22.23.3: jobs then
-        # fail at random ("Node.js v22.23.3 is not supported by Astro!").
-        check-latest: true
-        cache: pnpm
-
-    - name: Install dependencies
+        node-version: ${{ inputs.node-version-file == '' && inputs.node-version || '' }}
+        node-version-file: ${{ inputs.node-version-file }}
+        check-latest: ${{ inputs.check-latest }}
+        cache: ${{ inputs.cache == 'true' && inputs.manager || '' }}
+        cache-dependency-path: ${{ inputs.cache-dependency-path }}
+        package-manager-cache: false
+    - name: Install locked dependencies
       if: inputs.install == 'true'
-      run: pnpm install --frozen-lockfile
       shell: bash
+      env:
+        MANAGER: ${{ inputs.manager }}
+      run: |
+        case "$MANAGER" in
+          npm) npm ci ;;
+          pnpm) pnpm install --frozen-lockfile ;;
+        esac

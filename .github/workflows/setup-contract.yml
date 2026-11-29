@@ -1,0 +1,55 @@
+name: Shared setup contract
+on:
+  pull_request:
+    paths:
+      - '.github/actions/setup/**'
+      - '.github/workflows/setup-contract.yml'
+      - '.github/fixtures/setup/**'
+permissions:
+  contents: read
+concurrency:
+  group: setup-contract-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  npm:
+    name: npm setup (Node ${{ matrix.node }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24']
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Prepare isolated npm fixture
+        run: |
+          cp .github/fixtures/setup/npm/package.json package.json
+          cp .github/fixtures/setup/npm/package-lock.json package-lock.json
+      - name: Setup npm with locked install
+        uses: ./.github/actions/setup
+        with:
+          manager: npm
+          node-version: ${{ matrix.node }}
+          check-latest: 'false'
+          cache-dependency-path: package-lock.json
+      - name: Assert runtime and install contract
+        env:
+          EXPECTED: ${{ matrix.node }}
+        run: |
+          node -e 'if (process.versions.node.split(".")[0] !== process.env.EXPECTED) process.exit(1)'
+          npm ls --all
+          git diff --exit-code -- .github/fixtures/setup
+      - name: Remove installed fixture dependencies
+        run: rm -rf node_modules
+      - name: Setup without install or cache
+        uses: ./.github/actions/setup
+        with:
+          manager: npm
+          node-version: ${{ matrix.node }}
+          check-latest: 'false'
+          install: 'false'
+          cache: 'false'
+      - name: Assert dependency-free mode
+        run: test ! -d node_modules

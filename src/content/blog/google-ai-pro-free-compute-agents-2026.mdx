@@ -1,0 +1,144 @@
+---
+draft: false
+title: "The Free GPU, API Credit, and MCPs in a Google AI Pro Plan"
+seoTitle: "Free GPU + API in Google AI Pro for AI Agents"
+snippet: "Google AI Pro bundles a 96 GB RTX PRO 6000 in Colab, $10 of monthly Gemini API credit, and MCP servers for agents. What is free and what bites in production."
+description: "What a Google AI Pro plan quietly bundles: a 96 GB Blackwell GPU in Colab, $10 a month of Gemini API credit, and MCP servers. Free, with the production gotchas."
+publishDate: "2026-11-30"
+lastModified: "2026-11-30"
+author: "Luca Berton"
+category: "AI"
+tags:
+  - "google ai pro"
+  - "colab"
+  - "gemini api"
+  - "mcp"
+  - "ai agents"
+  - "gemini notebook"
+  - "notebooklm"
+  - "free gpu"
+  - "ai cost"
+  - "claude code"
+  - "codex"
+  - "production ai"
+image:
+  src: "/blog/thumbnails/google-ai-pro-free-compute-agents-2026.jpg"
+  alt: "Diagram of the four free things in a Google AI Pro plan: a Colab GPU, $10 of Gemini API credit, gemini-api-cli, and the Gemini Notebook MCP, each wired into a coding agent."
+faq:
+  - question: "Is the 96 GB Blackwell GPU really free with Google AI Pro?"
+    answer: "The G4 accelerator, an NVIDIA RTX PRO 6000 Blackwell with 96 GB, is available in Colab to Pro and higher members within their monthly compute-unit quota, and you select 'G4 GPU' in the runtime menu. Quota is 200 compute units a month for Pro, and premium-GPU access is gated by region, membership type, and age, so it is not guaranteed for every plan."
+  - question: "How do I get the $10 Gemini API credit?"
+    answer: "Sign in to AI Studio with your Google account, accept the AI Premium offer, and create a paid API key. The first month requires a $5 prepayment to unlock the credit, and it lasts 12 months rather than resetting monthly, so the first month is cheaper and the second starts at $10 a month."
+  - question: "Can the Gemini Notebook MCP actually answer questions yet?"
+    answer: "No. Google's official MCP server exposes seven tools that create notebooks and ingest sources; it cannot ask questions or generate outputs, which are on the roadmap. Unofficial servers can query a notebook, but they log in with your browser cookies and can break without notice, so treat them as personal-use only."
+  - question: "Which agents can use these MCPs?"
+    answer: "The Colab API, the hosted Colab MCP, and the gemini-api-cli all work with Claude Code, Codex, and Cursor. The CLI also lists Antigravity, OpenClaw, and Hermes among supported clients, so you can drive Gemini text, media, and managed agents from the tool you already run."
+---
+
+If you pay for Google AI Pro, you are paying for a 96 GB NVIDIA RTX PRO 6000 Blackwell, about $10 a month of Gemini API credit, and two MCP servers that plug straight into the coding agent you already run. Most people never touch any of it, because none of it shows up in the UI you click on every day. This post is the list of what is actually free, and the production gotchas that bite once an agent starts driving it.
+
+The thesis is the same one I make on every [cost of open-source AI tools](/blog/open-source-ai-tool-costs-2026/) post: the cheapest GPU is usually the one you are already paying for. A $20 a month subscription that bundles a data-center class accelerator and a paid API key is the best unit economics in the model-serving game, provided you actually wire it into your workflow instead of leaving it in the menu.
+
+## 1. Colab GPUs and the official MCP
+
+The headline item is the GPU. As of late 2026, Colab offers a `G4` machine built on the **NVIDIA RTX PRO 6000 Blackwell Server Edition**: 96 GB of GDDR7, roughly 960 BF16 TFLOPs, about 50% more peak compute than an A100-80G and 20% more VRAM. It is the most capable single card in the Colab runtime menu, and you reach it by selecting "G4 GPU" in the runtime type dropdown rather than buying a separate cloud instance.
+
+What changed in November is not the GPU, it is the interface. Google shipped the **Colab API** (`colab.googleapis.com`) and a **hosted MCP endpoint** at `colaboratory.googleapis.com/mcp`, released on 17 November 2026. It exposes eleven tools: create and list runtime specs, create and delete runtimes, start and stop sessions, and execute code. The whole point is that a coding agent can spin up the GPU, run your code, and tear the runtime down when it is done, instead of a human leaving a notebook open and burning the monthly quota.
+
+```
+POST https://colaboratory.googleapis.com/mcp   # hosted MCP, Streamable HTTP
+# 11 tools: get_subscription, list_runtime_specs, create_runtime,
+#           list_runtimes, delete_runtime, create_session,
+#           delete_session, execute_code, ...
+```
+
+The catch is the one that trips everyone up: **the Colab MCP is not a free public endpoint**. It needs a Google Cloud project, the Colab API enabled on that project, and OAuth login. Google publishes an open-source Colab MCP server and a 6-step setup prompt you paste into Claude Code to walk the project enable and the client config. The practical gotcha is that Claude Code's MCP auth server does not support dynamic client registration, so the OAuth handshake needs a small `headersHelper` shim rather than a plain add. That is the difference between "I wired it up in an afternoon" and "it looks connected but every call 401s."
+
+The other two gotchas are quota and shape. Pro gets **200 Colab compute units a month**, which is plenty for batch runs and modest fine-tuning but not for a constant serving loop, and you are better off thinking of Colab as a job runner than a server. At peak hours the G4 runtime queues, and `execute_code` returns **text only**, so a plotting or image-generation step has to be serialized to a file and read back rather than streamed as a figure.
+
+## 2. The $10 a month in Gemini API and Cloud credit
+
+The second thing is easier to miss and more valuable per dollar. Google AI Pro (the $19.99 a month tier) includes **$10 a month of Google Cloud credit via the Google Developer Program's Premium tier**, and that credit covers paid Gemini API usage. Claim it in AI Studio: sign in, accept the AI Premium offer, create a paid API key, and calls out of that key start deducting from the $10 instead of your card.
+
+Two details matter for anyone planning capacity around it. The credit **lasts 12 months** rather than resetting monthly, so the first month is effectively cheaper and the second month starts at $10 a month, and the first month requires a **$5 prepayment** to unlock the account. Plan against $10 a month steady-state, not the subsidized first month. For context on where that budget goes, the [Claude API pricing breakdown](/blog/claude-api-pricing-2026-fable-opus-sonnet-haiku/) shows what $10 actually buys you in tokens per model and per call.
+
+## 3. gemini-api-cli, the official one
+
+Google ships `gemini-api-cli`, an Apache-2.0 reference client (around 4,200 stars, recently rewritten in Go at v0.3.0+, so it is a single zero-dependency binary instead of a Python package). You point it at the $10 credit key and it does three things that matter for an agent: it generates **text and media** (images, video, voiceover), it **analyzes large files** like big PDFs and long recordings, and it can **delegate to a Gemini managed agent** for multi-step work.
+
+```bash
+# one of three install routes:
+go install github.com/google-gemini/gemini-api-cli@latest
+# or curl the binary from the GitHub release
+
+gemini-cli --help        # text, media, file analysis, managed-agent delegate
+```
+
+The reason this is worth a line of its own is the client list. The README lists **Claude Code, Codex, Antigravity, OpenClaw, Hermes, and Cursor** as supported, so the same $10 credit reaches whichever agent you already run instead of forcing you onto the Gemini app. It is the cheapest path from "I want an agent to chew through this 40-page PDF" to "it did," and it is the one piece that actually makes the API credit useful without writing SDK calls by hand.
+
+## 4. Gemini Notebook MCP, and the honest version
+
+The fourth item is the one I would not over-sell. Google renamed NotebookLM to **Gemini Notebook** and, in early-access public preview, published an **official remote MCP server at `notebook.googleapis.com/mcp`**, plus a setup prompt you paste into Claude Code or Cursor to enable the API, mint an OAuth token, and register the server. The pitch is that you feed it web pages, YouTube, PDFs, and audio and your agent searches a grounded knowledge base.
+
+Here is the production-reality part, and it is the reason this section is "the honest version." The official server exposes **seven tools**, and every one of them is a *write or list* operation:
+
+```
+create_notebook   get_notebook   list_notebooks   update_notebook
+create_source     get_source     list_sources
+# create_source accepts a web URL, a YouTube video, plain text, or Markdown
+```
+
+It creates notebooks and ingests sources. It **cannot ask a question, return a citation, or generate an output** (Audio Overview, slides, report). Grounded Q&A, the entire reason most people open a notebook, is on the roadmap. So the common expectation, "connect it and now Claude knows what is in my notebook," runs backwards with the official server: Claude can *feed sources in*, it cannot *pull answers out* yet. The official token expires after an hour, so a long-running agent has to refresh it, and Workspace accounts return `403` during the preview.
+
+You will also find community-built NotebookLM MCP servers that *can* query a notebook, because they drive the same internal endpoints the web app uses. Those are more capable, and they are also the ones to be careful with in a team: they log in through your browser cookies (some expose a "master token" that is a full-account credential), they can break the day Google changes an internal endpoint, and your documents pass through a tool Google has not signed for. Fine for a solo researcher who lives in one agent; not something I would put on a company pipeline. When you build an agent, treat untrusted servers like untrusted dependencies, which is the same checklist I use for [agentic devops and Claude Code skills and subagents](/blog/agentic-devops-claude-code-skills-subagents/).
+
+## Wire one into an agent in thirty seconds
+
+For the Colab MCP, the shape is identical to any remote HTTP MCP: add the server with the bearer token and the project header.
+
+```bash
+# Colab MCP, hosted, with a 1-hour OAuth token and a project header
+claude mcp add colab-api --transport http https://colaboratory.googleapis.com/mcp \
+  --header "Authorization: Bearer $COLAB_TOKEN" \
+  --header "x-goog-user-project: $PROJECT_ID"
+```
+
+For Gemini Notebook it is the same pattern, same two headers, and you can copy Google's own quickstart prompt into your agent to get the project enable and the token mint for free:
+
+```bash
+claude mcp add gemini-notebook-api --transport http https://notebook.googleapis.com/mcp \
+  --header "Authorization: Bearer $ACCESS_TOKEN" \
+  --header "x-goog-user-project: $PROJECT_ID"
+```
+
+The pattern is worth internalizing: every one of these is "an MCP client, a bearer token, a project header, a token that expires on a timer." The 30 seconds is the add command; the hour is the token-refresh and the quota handling that an agent needs to survive a real run.
+
+## The production reality, summarized
+
+The lesson is not "free stuff is free." It is that the four things above are free but each one has a failure mode that shows up the first time an agent leans on it, and the ones that bite are the boring ones:
+
+- **The GPU is a job runner, not a server.** 200 compute units a month and text-only execution mean it is a batch and fine-tune machine, not a constant inference endpoint. If you need always-on serving, that is what [serving on Kubernetes with vLLM, Triton, or NIM](/blog/ai-model-serving-kubernetes-vllm-triton-nim-2026/) is for, and quantizing the model down so it runs on a smaller card ([INT4/INT8 on edge](/blog/edge-ai-model-quantization-int4-int8/)) is still cheaper than a 96 GB card you leave on.
+- **The API credit is real money with real limits.** $10 a month is a budget, not a subsidy; the $5 unlock and the 12-month shape mean you should measure tokens against the [API pricing table](/blog/claude-api-pricing-2026-fable-opus-sonnet-haiku/) before you let an agent burn it.
+- **The MCPs have auth and lifecycle gotchas.** No dynamic client registration on Claude Code, 1-hour OAuth tokens, 403 on Workspace, and a Gemini Notebook server that can ingest but not yet answer. Wire the token refresh before you trust the integration.
+- **Untrusted MCP servers are untrusted dependencies.** A community NotebookLM server that queries your notebooks is a cookie-login, break-any-day tool. Vet it the way you vet any package that can read your data.
+
+The single most useful move is also the simplest: pick one of the four, wire it into the agent you already run with the `claude mcp add` line above, and run one real task through it. That is how you find the gotcha that matters for your workflow instead of reading a listicle and forgetting.
+
+## FAQ
+
+**Is the 96 GB Blackwell GPU really free with Google AI Pro?** The G4 accelerator, an NVIDIA RTX PRO 6000 Blackwell with 96 GB, is available in Colab to Pro and higher members within their monthly compute-unit quota, selected as "G4 GPU" in the runtime menu. Quota is 200 compute units a month for Pro, and premium-GPU access is gated by region, membership type, and age, so it is not guaranteed for every plan.
+
+**How do I get the $10 Gemini API credit?** Sign in to AI Studio, accept the AI Premium offer, and create a paid API key. The first month needs a $5 prepayment to unlock, and the credit lasts 12 months rather than resetting monthly.
+
+**Can the Gemini Notebook MCP answer questions yet?** No. The official server exposes seven tools that create notebooks and ingest sources; it cannot ask questions or generate outputs, which are on the roadmap. Unofficial servers can query a notebook but log in with your browser cookies and can break without notice, so treat them as personal-use only.
+
+**Which agents can use these MCPs?** The Colab API, the hosted Colab MCP, and the gemini-api-cli all work with Claude Code, Codex, and Cursor; the CLI also lists Antigravity, OpenClaw, and Hermes, so you can drive Gemini text, media, and managed agents from the tool you already run.
+
+## Related Content
+
+- [The Real Cost of 10 Open-Source AI Tools](/blog/open-source-ai-tool-costs-2026/) — the host, API, and self-hosting bills behind the tools people reach for when Colab is not enough.
+- [15 Underrated AI Tools and Wispr Flow Alternatives](/blog/underrated-ai-tools-wispr-flow-alternatives-2026/) — the free and underused tools worth wiring into an agent workflow.
+- [Claude API Pricing in 2026, Fable, Opus, Sonnet, and Haiku](/blog/claude-api-pricing-2026-fable-opus-sonnet-haiku/) — what the $10 credit actually buys you per token and per call.
+- [AI Model Serving on Kubernetes, vLLM, Triton, and NIM](/blog/ai-model-serving-kubernetes-vllm-triton-nim-2026/) — where to put a model that needs to be always on instead of job-run.
+- [Agentic DevOps, Claude Code Skills, and Subagents](/blog/agentic-devops-claude-code-skills-subagents/) — how to structure the agent that is now driving all four of these.
+- [Agents in Production](/blog/agents-in-production-ai-house-hope-2025/) — what an agent looks like once it is running work, not demos.

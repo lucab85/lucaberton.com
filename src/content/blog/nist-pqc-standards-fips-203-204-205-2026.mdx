@@ -1,0 +1,175 @@
+---
+draft: false
+title: "NIST PQC Standards Explained: FIPS 203, 204, 205"
+seoTitle: "NIST PQC Standards: FIPS 203, 204, 205 Explained"
+snippet: "NIST's FIPS 203, 204, 205 are three different jobs, not one. Here's which PQC parameter set fits your TLS, signing and PKI, and how to sequence the migration."
+description: "NIST's FIPS 203, 204, 205 are three different jobs, not one. Here's which PQC parameter set fits your TLS, signing and PKI, and how to sequence the migration."
+publishDate: "2026-12-01"
+lastModified: "2026-12-01"
+image:
+  src: "/blog/thumbnails/nist-pqc-standards-fips-203-204-205-2026.jpg"
+  alt: "NIST post-quantum cryptography standards FIPS 203, 204, 205: ML-KEM, ML-DSA and SLH-DSA comparison"
+author: "Luca Berton"
+category: "Platform Engineering"
+tags:
+  - "post-quantum"
+  - "cryptography"
+  - "nist"
+  - "ml-kem"
+  - "ml-dsa"
+  - "slh-dsa"
+  - "cnsa-2.0"
+faq:
+  - question: "Are FIPS 203, 204 and 205 final standards or drafts?"
+    answer: "They are final. NIST finalized all three on 13 August 2024, ending an eight-year evaluation. As of mid-2026 the only standard NIST still held as a draft was FIPS 206 (FALCON, a lattice-based signature scheme)."
+  - question: "Do I need all three PQC standards?"
+    answer: "Usually not. ML-KEM handles key establishment and ML-DSA handles most digital signatures. SLH-DSA is a conservative backup for a narrow set of long-lived, high-assurance, low-volume signing cases. Most platforms deploy exactly two: one KEM and one signature scheme."
+  - question: "Which parameter set should I use?"
+    answer: "For civilian use, ML-KEM-768 and ML-DSA-65 give Category-3 security at manageable sizes. If you must meet the CNSA 2.0 suite, you need Category-5: ML-KEM-1024 and ML-DSA-87. Match the parameter set to your data classification, not just the standard."
+  - question: "Does AES need to change?"
+    answer: "No. AES-256 is quantum-resistant because the Grover speed-up is negligible at 256-bit security. This is why TLS 1.3 with X25519MLKEM768 keeps an AES-GCM payload — only the key-exchange and signature portions of the handshake need to move."
+  - question: "What is the purpose of SLH-DSA?"
+    answer: "SLH-DSA is the conservative fallback whose security rests on the collision-resistance of cryptographic hashes, independent of the lattice assumptions behind ML-KEM and ML-DSA. It protects against the worst case that every selected standard shares a single unproven hard problem."
+  - question: "When should I start migrating?"
+    answer: "Now. NIST plans to disallow quantum-vulnerable public-key algorithms on 18 September 2035, so hybrid PQC is a bridge, not a destination. And for any data that must stay confidential that long, the clock is already running."
+---
+
+In my work running production AI systems — the GPU clusters, the model registries, the secrets stores and the TLS that sits under all of it — post-quantum cryptography stopped being theoretical the moment I realized the credentials protecting that infrastructure were exactly the "harvest now, decrypt later" target. An adversary can record an encrypted handshake today and crack it the day a sufficiently large quantum computer exists. For anything with a long confidentiality horizon, the encryption is already broken, even if no one can prove it yet.
+
+That is the pressure that pushed NIST to finalize its first post-quantum cryptography (PQC) standards, and it is why this matters to platform teams, not just cryptographers.
+
+Here is the most important thing to understand before you open the standards: **NIST did not pick one post-quantum algorithm. It standardized three, and they solve three different problems.** Choosing the right one is not a question of which is "the best PQC algorithm." It is a question of which job the job needs to do.
+
+## Three Standards, Three Different Jobs
+
+On 13 August 2024, NIST published its first set of finalized PQC standards, closing an eight-year evaluation that began in 2016. The three standards that shipped are:
+
+| Standard | Algorithm | Original name | Job |
+|----------|-----------|---------------|-----|
+| **FIPS 203** | **ML-KEM** | CRYSTALS-Kyber | Key establishment / key encapsulation |
+| **FIPS 204** | **ML-DSA** | CRYSTALS-Dilithium | Digital signatures |
+| **FIPS 205** | **SLH-DSA** | SPHINCS+ | Stateless hash-based digital signatures (the hedge) |
+
+The mental model to internalize is this: **FIPS 203 is for key exchange, FIPS 204 and 205 are for signing.** A system that only negotiates a session key needs FIPS 203. A system that signs code, documents, certificates, or protocol messages needs FIPS 204 — and, in a small number of cases, FIPS 205. You rarely need all three at once.
+
+## What Each Standard Actually Specifies
+
+### FIPS 203 — ML-KEM: the key-establishment workhorse
+
+ML-KEM is a **key encapsulation mechanism (KEM)** built on the **Module Learning With Errors (MLWE)** lattice problem. It is the post-quantum successor to the key exchange that RSA, Diffie-Hellman, and ECDH used to provide. When you run TLS with a hybrid `X25519MLKEM768` group, that `MLKEM768` token is FIPS 203 doing the quantum-safe half of the handshake.
+
+The signature is fast. That is why ML-KEM has the widest production support of any of the three: browsers, TLS stacks, and load balancers already negotiate it, and it is the default hybrid choice for new TLS deployments.
+
+### FIPS 204 — ML-DSA: the everyday signature scheme
+
+ML-DSA is a **digital signature** scheme, also lattice-based (MLWE), and it is the post-quantum successor to RSA and ECDSA signatures. It is the one you reach for when something must be *signed and verified* at scale: firmware and software signing, document signing, certificate issuance from a PKI, and protocol-level signatures.
+
+Because it is fast enough for high-volume signing, ML-DSA is the workhorse of the two signature standards. The trade-off is size — a single ML-DSA signature is larger than an ECDSA signature, and public keys are correspondingly bigger — but for most enterprise PKI workloads that cost is acceptable.
+
+### FIPS 205 — SLH-DSA: the conservative fallback
+
+SLH-DSA is different in kind. It is a **stateless hash-based** signature scheme (SPHINCS+) whose security rests on two things: the collision-resistance of a cryptographic hash function and the one-time-security of its underlying signature construction. It does *not* lean on any lattice assumption.
+
+That independence is the whole point. ML-KEM and ML-DSA both inherit risk from lattice hardness — if a future breakthrough cracked the underlying lattice problem, it would threaten *both* at once. SLH-DSA exists as the hedge: if the lattice assumptions fail, a hash-based signature scheme survives. The cost is size and speed. SLH-DSA produces very large signatures (thousands of bytes, up to tens of thousands at the highest security level) and signs slowly — often hundreds of milliseconds per signature — which is why it is reserved for low-volume, long-lived, high-assurance use rather than everyday signing.
+
+## ML-KEM vs ML-DSA vs SLH-DSA at a Glance
+
+| Property | ML-KEM (FIPS 203) | ML-DSA (FIPS 204) | SLH-DSA (FIPS 205) |
+|----------|-------------------|-------------------|--------------------|
+| **Job** | Key establishment / encapsulation | Digital signatures | Digital signatures (hedge) |
+| **Security basis** | Lattice (MLWE) | Lattice (MLWE) | Hash collision resistance |
+| **Civilian default** | ML-KEM-768 | ML-DSA-65 | SLH-DSA-128f |
+| **Security level** | NIST 3 | NIST 3 | NIST 1–4, by parameter |
+| **Relative speed** | Fast | Fast, high-volume | Slow, low-volume |
+| **Best fit** | TLS, VPNs, key exchange | Code, docs, certs, protocol signing | Long-lived, high-assurance, low volume |
+
+## Which Standard Do You Actually Need?
+
+For most platforms the answer is boring, and that is the good news:
+
+- **TLS, VPNs, and any key exchange → ML-KEM (FIPS 203).** This is where PQC enters production first, because hybrid TLS groups are already available.
+- **Code, firmware, document, certificate, and protocol signing → ML-DSA (FIPS 204).** This is the high-volume signing path and the one your PKI and code-signing pipeline will actually feel.
+- **Long-lived, high-assurance, low-volume signing → SLH-DSA (FIPS 205).** Root and long-term signing material, or any case where you cannot afford a shared assumption with the lattice schemes.
+
+You do **not** need all three to be quantum-safe. You need the right one for each job.
+
+## Parameter Sets: Civilian vs CNSA 2.0
+
+Each standard ships a family of parameter sets, and the right one depends on your data classification, not just the standard name.
+
+**Civilian default (NIST security level 3):**
+
+| Standard | Default | Public key | Signature / Ciphertext |
+|----------|---------|-----------|------------------------|
+| ML-KEM | **ML-KEM-768** | ~1,184 bytes | ~1,088 bytes |
+| ML-DSA | **ML-DSA-65** | ~1,952 bytes | ~3,309 bytes |
+| SLH-DSA | SLH-DSA-128f | ~41–48 KB | 7,856 bytes |
+
+**CNSA 2.0 (NIST security level 5, for government and regulated workloads):**
+
+| Standard | CNSA 2.0 | Public key | Signature / Ciphertext |
+|----------|----------|-----------|------------------------|
+| ML-KEM | **ML-KEM-1024** | ~1,568 bytes | ~1,568 bytes |
+| ML-DSA | **ML-DSA-87** | ~2,592 bytes | ~4,627 bytes |
+| SLH-DSA | *not in the suite* | — | — |
+
+The size gap matters in practice. An ML-KEM-768 public key is roughly 15–25× an ECDH public key, and an ML-DSA-65 signature is roughly 15–50× an ECDSA signature. SLH-DSA is a different order of magnitude entirely — 100–700× larger, up to ~49,856 bytes at the highest level — which is exactly why it is a fallback, not a default.
+
+A detail worth underlining for TLS teams: **symmetric cryptography is not the problem.** AES-256 is already quantum-resistant, because the Grover speed-up to a 256-bit search is negligible. That is why `X25519MLKEM768` keeps an AES-GCM payload intact — you only move the key-exchange and signature portions of the handshake.
+
+## Implementation Maturity in 2026
+
+"Finalized" is not the same as "deployable everywhere yet." As of mid-2026, the three standards are at very different points in production:
+
+- **ML-KEM** has the widest support. Hybrid TLS groups are available in major browsers and stacks, so this is where most teams start.
+- **ML-DSA** is mainstream in enterprise PKI, but with a catch: it is the *signing* scheme, and signing throughput depends on your HSM or crypto-vault firmware. Current-generation HSMs increasingly support ML-DSA, but older hardware often needs a firmware update or replacement.
+- **SLH-DSA** has less production support and is used selectively — which is the intended posture for a fallback.
+
+For a system that signs firmware or certificates, the constraint is usually not the algorithm — it is whether your signing infrastructure can do it at the required volume. That is a real operational gate, and it should come before you commit to a parameter set.
+
+## How I'd Sequence the Migration
+
+If you handed me a platform and asked me to move it to post-quantum, this is the order I would use.
+
+### 1. Start at the root, not the leaf
+
+Migrate the certificate hierarchy **top-down**. If you only migrate the leaf certificates and leave the root or intermediate CA classical, the whole chain stays quantum-vulnerable — the root is the single point that can invalidate everything below it. A hybrid root, or a root already capable of issuing PQC signatures, is the first move.
+
+### 2. Let HSM readiness gate the signing migration
+
+Because signing is the bottleneck, check which HSM or crypto-vault firmware supports ML-DSA (and, if you are using it, SLH-DSA) *before* you choose the parameter set. A firmware gap here is what stalls most signing migrations, and it is the hardest part to retrofit.
+
+### 3. Treat hybrid PQC as a bridge, not a destination
+
+Hybrid groups (`X25519MLKEM768`, `Ed25519MLDSA65`) are the right *first* step — if the quantum algorithm has a flaw, the classical one still protects you. But plan the second migration now. **NIST has stated it intends to disallow quantum-vulnerable public-key algorithms on 18 September 2035.** Hybrid buys you time; it does not remove the need to move to pure PQC before that date.
+
+### 4. Run discovery first
+
+You cannot migrate what you cannot see. A **cryptographic bill of materials (CBOM)** — every TLS config, every certificate, every signing key, every VPN tunnel, every HSM — is the prerequisite to everything above. For any data that must stay confidential past ~2035, the clock is already running, because the traffic is being recorded *today*.
+
+## What I'd Actually Deploy
+
+For a civilian or commercial platform in 2026, I would start here:
+
+- **Key exchange:** `X25519MLKEM768` in TLS — hybrid, already supported, low risk.
+- **Signing:** **ML-DSA-65** as the default, with **SLH-DSA** reserved for long-lived root material.
+- **Root-first migration**, gated by HSM readiness, with a CBOM in front of it.
+
+For systems that must meet **CNSA 2.0** (government, defense, regulated sectors), use the Category-5 set: **ML-KEM-1024 and ML-DSA-87**, and keep **SLH-DSA** available for the narrow high-assurance cases it was designed for.
+
+The common mistake is to treat this as one migration with one algorithm. It is not. It is three standards, three jobs, and a parameter set chosen per data classification — then sequenced root-first, behind the HSM that can actually do the signing.
+
+[Book a consultation](https://calendly.com/lucaberton/30min) to map a post-quantum migration for your stack.
+
+## Related Content
+
+- [Post-Quantum Cryptography: Why Your Encryption Must Change](/blog/post-quantum-cryptography-2026/) — the broader migration playbook and the "harvest now, decrypt later" threat model.
+- [Quantum-Safe Cryptography: Enterprise Migration Guide](/blog/quantum-safe-cryptography-enterprise-migration/) — starting the enterprise migration before harvest-now-decrypt-later attacks hit.
+- [OpenBao 2.7: Post-Quantum TLS, HSM Keys and Postgres Scale](/blog/openbao-2-7-post-quantum-external-keys-postgresql/) — post-quantum TLS and external keys in a real secrets-management release.
+- [Confidential Computing](/blog/confidential-computing-2026/) — the other half of protecting data at rest and in transit.
+
+## About the Author
+
+I'm Luca Berton, a production AI practitioner, Docker Captain and ex-Red Hat engineer. I spend my time on the platforms that actually run AI and cloud workloads in production — the infrastructure, the secrets, the TLS, and the cryptographic choices underneath them — and I write about what I learn doing that work.
+
+[Book a consultation](https://calendly.com/lucaberton/30min) to talk through a post-quantum migration.

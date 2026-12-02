@@ -1,0 +1,162 @@
+---
+draft: false
+title: "IronCore: Kubernetes-Native Bare Metal & Accelerators"
+seoTitle: "IronCore: Kubernetes-Native Bare Metal & AI Infra"
+snippet: "IronCore is a Kubernetes-native platform for bare metal, networks and accelerators: declarative Day-2 ops, DPDK data planes, and a virtual-BMC lab to verify it."
+description: "IronCore is a Kubernetes-native platform for bare metal, networks and accelerators. I cover its architecture and the lab tooling that verifies a rack."
+image: { src: "/blog/thumbnails/ironcore-kubernetes-native-bare-metal-management.svg", alt: "IronCore architecture: an IaaS layer over bare metal and network automation, driving physical hardware, with a metal-lab virtual-BMC testing rail" }
+publishDate: "2026-12-02"
+lastModified: "2026-12-02"
+category: "Platform Engineering"
+author: "Luca Berton"
+tags:
+  - "ironcore"
+  - "bare metal"
+  - "kubernetes"
+  - "operators"
+  - "network automation"
+  - "accelerators"
+  - "ai infrastructure"
+  - "open source"
+faq:
+  - question: "What is IronCore?"
+    answer: "IronCore is an open-source, Kubernetes-native platform for infrastructure management. It runs the full lifecycle of a data center — discovery, provisioning, automation and monitoring — across three domains: bare metal management, network automation and IaaS, all driven declaratively from inside a Kubernetes cluster."
+  - question: "How does IronCore manage physical servers?"
+    answer: "It talks to the hardware through its BMCs (the baseboard management controllers) and uses Kubernetes custom resources so you describe the state you want — power on, a BIOS setting, a firmware version — and the operators reconcile the physical world to match it. Servers are discovered automatically and can boot over PXE or httpboot."
+  - question: "Is IronCore free and open source?"
+    answer: "Yes. IronCore is open source and, as of this writing, part of the EU-funded ApeiroRA project and donated to the NeoNephos Foundation, a Linux Foundation initiative, so it is governed neutrally rather than by a single vendor."
+  - question: "What are metal-lab and the metal-operator test framework?"
+    answer: "metal-lab is a standalone virtual lab that runs the whole metal-operator stack against emulated BMCs and servers in minutes, so you can try it without a rack. The metal-operator test framework is a chainsaw-based suite that checks whether a specific BMC and server are compatible with metal-operator, so you can prove your hardware works before you deploy a fleet."
+---
+
+For a while the interesting question in AI infrastructure was which model ran best. In 2026 the model gap has narrowed enough that the binding constraint has moved somewhere far less glamorous, and — in my experience — far more expensive: **the physical layer**. Accelerators are scarce, power is real, and the team that can provision, verify, and wire up a rack of servers and GPUs declaratively has an edge that no benchmark gives you.
+
+IronCore is my current favorite reference for that layer. It is a Kubernetes-native platform for infrastructure management, created by the [ironcore-dev](https://github.com/ironcore-dev) organization, and it is one of the more credible answers I have seen to "how do I run the whole data center — bare metal, the network between it, and the accelerators on it — from inside a cluster."
+
+## The physical layer is the new bottleneck
+
+When you run AI workloads at scale you eventually stop fitting on virtual machines and start talking about the rack. And the rack is, from a software perspective, a hostile place:
+
+- **Every server has a different BMC**, and every BMC speaks a slightly different dialect of IPMI, Redfish, and BIOS.
+- **The network between them is not Kubernetes** — it is a switch, a VLAN, a MAC, a boot sequence.
+- **Day-2 is the job**, not Day-0. Provisioning a box is the easy part; reconciling its firmware, BIOS, and inventory over its lifetime is where real teams lose time.
+
+Most infrastructure tooling picks one of these problems and calls it done. IronCore's pitch is to own the physical layer end to end, and to keep the cluster as the control plane for the whole thing.
+
+## What IronCore actually is
+
+IronCore describes itself as a Kubernetes-native platform that manages the **full infrastructure lifecycle** — discovery, provisioning, automation, and monitoring — across three domains:
+
+- **Bare Metal Management** — power control, firmware and BIOS updates, hardware inventory, and Day-2 operations on physical servers.
+- **Network Automation** — the switches and the wiring between the servers, including a fast data plane.
+- **IaaS** — a cloud-like layer for compute, storage, and network sitting on top of the first two.
+
+The cleanest way to think about it is two layers. The bottom layer is **infrastructure management** (bare metal plus network automation). The top layer is **IaaS** — a cloud-like control surface that sits on top of it. You describe what you want in Kubernetes and the operators reconcile the physical world to match it.
+
+That "describe it, it happens" model is the part that makes it feel modern. A `Server` custom resource is the unit of work: it declares a physical machine and the state it should reach, and IronCore drives discovery, a PXE or httpboot, and provisioning toward that state.
+
+What I like most about the design is how deeply it plugs into the Kubernetes ecosystem rather than bolting on beside it. From the project's own integration list:
+
+| Integration | What it gives you |
+|-------------|-------------------|
+| Container Storage Interface (CSI) | Storage that speaks the standard Kubernetes contract |
+| Cloud Controller Manager (CCM) | Cluster networking wired to the physical network |
+| Cluster API | Declarative cluster lifecycle, like a k8s cluster for the rack |
+| Gardener | Managed, lifecycle-driven clusters on top of the provider |
+
+For a team that already lives in Kubernetes, "the physical layer is just another CRD" is a genuinely lower-friction story than "re-platform onto a proprietary hardware manager."
+
+## The building blocks
+
+IronCore is not one repo; it is an ecosystem, and that is worth being honest about. The [`ironcore-dev`](https://github.com/ironcore-dev) organization has on the order of **48 repositories**, with a flagship [`ironcore`](https://github.com/ironcore-dev/ironcore) core and a family of operators around it:
+
+- **`metal-operator`** — the core operator that drives servers and their BMCs (power, firmware, BIOS, inventory).
+- **`network-operator`** and **`metalnet`** — network automation, including **`dpservice`**, a DPDK-based fast data plane / router that runs on SmartNICs.
+- **`ceph-provider`** and **`libvirt-provider`** — storage and virtualization back-ends that plug into the IaaS layer.
+- **`gardener-extension-provider-ironcore`** — first-class support for managing clusters via Gardener.
+
+Two of those deserve their own paragraph, because they are the reason I stopped reading and started caring.
+
+## The part that made me stop: you can verify it
+
+A bare-metal platform is only as trustworthy as your ability to confirm it does what you told it to. Firmware and BIOS automation is powerful and, frankly, sensitive — get it wrong and you have a rack that does not boot. The most impressive thing about the IronCore story right now is not that it *can* manage hardware; it is that **it ships the tooling to prove your hardware works first**.
+
+### metal-lab: a virtual rack in minutes
+
+[`metal-lab`](https://github.com/simontesar/metal-lab) (by [simontesar](https://github.com/simontesar)) is a standalone environment that runs `metal-operator` and its stack against BMC-managed servers — without owning a data center. It is built on `containerlab` and composes a real topology:
+
+- two Alpine **switches** acting as the in-band and out-of-band bridges,
+- a **kind** Kubernetes cluster running `metal-operator`, `metal-maintenance-operator`, and `boot-operator`,
+- **FeDHCP** and a **TFTP** server for PXE,
+- an **HTTP server** that serves dummy firmware packages and terminates TLS in front of the maintenance operator's event endpoint,
+- and two **`qemu-bmc`** nodes — a virtual BMC written in Golang that manages *actual* compute through QEMU, not a mock of one.
+
+That last point matters. You are not testing against a fake. The servers are real QEMU VMs behind a virtual BMC, so the software paths are the same ones you would run against physical hardware. A `Server` resource reaches `Available` in roughly **30 seconds** and boots in under **10**, with **NoVNC** web consoles on the two servers so you can watch the whole thing happen.
+
+The flow is genuinely short:
+
+```bash
+# 1. spin up the cluster + the whole stack
+make deploy-all
+
+# 2. create a virtual BMC + a virtual server that PXE-boots
+make bmc-apply
+
+# 3. watch it come up
+kc get server -w
+```
+
+Two honest caveats from the repo itself: **HTTPBOOT is disabled by default** in the lab, and the `metalprobe` discovery image is currently built from the maintenance-operator sanitizer build as a temporary stand-in, to be replaced by `kbake`. That is the kind of candid "here is what is not finished yet" note that tells me the authors are serious.
+
+### The metal-operator test framework: "does my BMC pass?"
+
+[`metal-operator-test-framework`](https://github.com/simontesar/metal-operator-test-framework) is the second half of the story, and in some ways the more important one for a production operator. Its goal is blunt and useful: **verify that a given BMC and server are compatible with `metal-operator`**, so that a BMC vendor — or you, with your own hardware — can run tests with minimal effort and find out exactly which capabilities the BMC is missing or implementing incorrectly.
+
+It is built on [chainsaw](https://github.com/kyverno/chainsaw), so each test case creates Kubernetes resources in steps and asserts on their status and behavior. It is **infrastructure-independent** — it respects your `KUBECONFIG` — and it pairs two documents, `capabilities.md` and `coverage.md`, that answer "which metal-operator features does this BMC support?" in plain terms. The suite covers the operations you actually care about:
+
+- `01-bmc-registration` — the BMC registers itself.
+- `03-power-annotation` — power on/off via annotation.
+- `06-biossettings-noreboot` / `07-biossettings-reboot` — BIOS writes, with and without a reboot.
+- `08-bmcsettings` — BMC configuration.
+- `12-force-power-off` — the emergency stop.
+- `13-event-subscriptions` — firmware/BIOS update events.
+- `14-biosversion-upgrade` / `15-bmcversion-upgrade` — the firmware updates themselves.
+- `15: wire test` — a special-case test for specific BMCs, brought up via a "bring your own BMC" values file.
+
+For me this reframes a Day-2 problem: instead of "we deployed and then found out our firmware update does not work on vendor X's BMC," you get a **pass/fail gate** you can run before the rack goes into production. That is how you avoid 3 a.m. wakeups, and it is the part of a bare-metal story that most platforms skip.
+
+## My assessment
+
+IronCore is **ambitious in the right direction**: it is not chasing "the next proprietary hardware manager," it is chasing "the physical layer, governed by Kubernetes, and verifiable before you trust it." For a Production AI operator, that is the constraint that actually matters.
+
+What is impressive:
+
+- **Kubernetes-native end to end** — CRD-driven, with CSI, CCM, Cluster API, and Gardener rather than a sidecar to the ecosystem
+- **The whole lifecycle in one control plane** — discovery, PXE/httpboot provisioning, firmware/BIOS Day-2 ops, network automation, and an IaaS layer on top
+- **A real data plane** — `dpservice` on SmartNICs and `metalnet` for the network between servers
+- **It ships the verification layer** — `metal-lab` gives you a full virtual BMC lab in minutes; the test framework turns "does my hardware work?" into a gate
+- **Neutral, EU-funded governance** — part of the ApeiroRA IPCEI-CIS and donated to the NeoNephos Foundation, so it is vendor-neutral rather than lock-in
+
+What gives me pause:
+
+- **The ecosystem is young** — the flagship repos are in the double-digit stars and most of the lab and test tooling sits at a handful of stars; expect fast change, and pin versions
+- **`metal-lab` has moving parts** — the `metalprobe` image is explicitly temporary and HTTPBOOT is off by default; treat it as a lab, not a reference deployment
+- **The test framework is BMC-specific today** — "bring your own BMC" is the direction; the "works against any BMC out of the box" story is not finished
+- **Day-2 automation is powerful and sensitive** — firmware and BIOS reconciliation can brick a machine; start in `metal-lab`, then run the test framework against your own hardware, and only then trust a fleet
+
+## What I would do
+
+If you are running — or planning — accelerator and bare-metal fleets, I would start with `metal-lab`. It is the fastest way to see whether the "the physical layer is just another CRD" story feels right for your team, with zero rack required. Then point the metal-operator test framework at your own BMCs and read `capabilities.md` before you commit a production rack to the platform. For a young project, that is exactly the right order: **prove it in the lab, verify it against your hardware, then scale it.**
+
+---
+
+**Related Resources:**
+
+- [IronCore project site](https://ironcore.dev/)
+- [ironcore-dev on GitHub](https://github.com/ironcore-dev)
+- [metal-lab — a virtual rack for metal-operator](https://github.com/simontesar/metal-lab)
+- [metal-operator test framework — "does my BMC pass?"](https://github.com/simontesar/metal-operator-test-framework)
+- [AI on Kubernetes in Production: Architecture Decisions](/blog/irreversible-architecture-decisions-ai-platform/)
+- [UnSloth + DGX Spark: fine-tuning without a data center](/blog/unsloth-dgx-spark-fine-tuning-guide/)
+- [Terraform vs Crossplane: which should you use?](/blog/terraform-vs-crossplane/)
+- [Book a Free AI Architecture Assessment](https://calendly.com/lucaberton/30min)

@@ -22,7 +22,7 @@ export async function GET() {
   const siteUrl = 'https://lucaberton.com';
 
   function generateVideoSitemap(posts: any[]) {
-    const ytIdRegex = /(?:<YouTube\s+id=["']|youtube\.com\/watch\?v=|youtube-nocookie\.com\/embed\/|youtube\.com\/embed\/|youtu\.be\/)([a-zA-Z0-9_-]{11})/g;
+    const ytIdRegex = /(?:<YouTube(?:VideoSEO)?\s+id=["']|youtube\.com\/watch\?v=|youtube-nocookie\.com\/embed\/|youtube\.com\/embed\/|youtu\.be\/)([a-zA-Z0-9_-]{11})/g;
     const urlTags = posts.map(post => {
       const video = (post.data as any).video;
       const postUrl = `${siteUrl}/blog/${post.id}/`;

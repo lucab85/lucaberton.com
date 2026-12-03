@@ -16,7 +16,6 @@ import AnalyticsGate from "@components/AnalyticsGate.astro";
 import { person, organization, PERSON_ID, WEBSITE_ID } from "@utils/entity";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import "../styles/global.css";
 
 export interface Props {
@@ -90,9 +89,17 @@ if (canonicalOverride) canonicalURL = canonicalOverride;
 // static/ asset) would make the OG image 404 and link previews (WhatsApp /
 // iMessage / LinkedIn) render as a bare link. Fall back to the global
 // branded opengraph.jpg in that case so every shared URL gets a valid card.
-const STATIC_DIR = fileURLToPath(new URL("../../static/", import.meta.url));
+// Resolve static/ from the project root, not from import.meta.url: once Astro
+// bundles this layout into a build chunk, "../../static/" relative to the
+// chunk no longer points at static/, every existsSync() check failed, and all
+// pages fell back to the default card (posts never showed their thumbnail).
+const STATIC_DIR = join(process.cwd(), "static");
+// Link previews (WhatsApp, LinkedIn, Slack) do not render SVG and handle WebP
+// and AVIF poorly: such images fall back to the default card too.
+const customImageUsable =
+  !!customImage && !/\.(svg|webp|avif)(\?|#|$)/i.test(customImage);
 const customImageResolves =
-  !!customImage &&
+  customImageUsable &&
   (customImage.startsWith("http") ||
     customImage.startsWith("/_astro/") ||
     existsSync(join(STATIC_DIR, customImage)));

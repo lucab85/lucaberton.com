@@ -234,7 +234,7 @@ test.describe('one softer offer on the individual-user posts', () => {
 });
 
 const TOPIC_POSTS = [
-  { slug: 'fix-claude-code-homebrew-macos-node-26-install', offers: ['leanpub_claude_code'], campaigns: ['leanpub-claude-code'], doctorStrip: true },
+  { slug: 'fix-claude-code-homebrew-macos-node-26-install', offers: ['leanpub_claude_code', 'copypastelearn_pro'], campaigns: ['leanpub-claude-code', 'copypastelearn-pro'], doctorStrip: true },
   { slug: 'nvidia-gpu-operator-mig-partitioning', offers: ['gpu_cluster_review', 'leanpub_kubernetes_ai'], campaigns: [null, 'leanpub-kubernetes-ai'] },
   { slug: 'ansible-automation-platform-upgrade-2-6-eol-timeline-2026', offers: ['aap_upgrade_review', 'leanpub_aap'], campaigns: ['aap-review', 'leanpub-ansible-automation-platform'] },
   { slug: 'ansible-assert-module-guide-2026', offers: ['leanpub_ansible_examples'], campaigns: ['leanpub-ansiblebyexamples'] },

@@ -8,7 +8,8 @@
  * postCtaPlans.ts are handled there first.
  *
  *   ai_coding     Claude Code, Codex, Copilot, Cursor and other AI coding posts
- *                 → "Claude Code Masterclass" ebook (Leanpub)
+ *                 → "Claude Code Masterclass" ebook (Leanpub) + CopyPasteLearn Pro
+ *                 (the Agentic AI Academy page: a subscription, not a one-off sale)
  *   gpu_ai_infra  GPU and AI-infrastructure posts
  *                 → GPU cluster design review + "Kubernetes AI" ebook
  *   aap           Ansible Automation Platform posts
@@ -24,6 +25,11 @@
  * (41 sales in 90 days, Claude Code Masterclass 26 of them), while Gumroad
  * payouts are paused, so Gumroad products no longer lead. No Leanpub prices
  * are shown (Leanpub sets them).
+ *
+ * Why CopyPasteLearn Pro next to the ebook (Dec 2026): every ebook is a
+ * one-off sale, and Pro is the only recurring product. In 90 days to 2 Dec the
+ * one yearly Pro sale ($300) came from lucaberton.com to /academy, while the
+ * site sent only 3 sessions there: Pro had no place in the posts at all.
  *
  * Every ebook card also links to the book's Leanpub team packs (3–25 copies):
  * offer_click with team=true, utm_content=<placement>-team (teamHref).
@@ -44,7 +50,8 @@ export type OfferId =
   | "leanpub_rhel10"
   | "leanpub_ansible_examples"
   | "gpu_cluster_review"
-  | "aap_upgrade_review";
+  | "aap_upgrade_review"
+  | "copypastelearn_pro";
 
 export interface TopicOffer {
   id: OfferId;
@@ -125,6 +132,15 @@ export const OFFERS: Record<OfferId, TopicOffer> = {
     href: "https://www.openempower.com/services/ansible-automation-platform-migration",
     utmCampaign: "aap-review",
   },
+  copypastelearn_pro: {
+    id: "copypastelearn_pro",
+    eyebrow: "Video courses · $25/month billed yearly",
+    title: "Agentic AI Academy on CopyPasteLearn",
+    body: "Five hands-on video courses on running agents in production: coding agents with goose and AGENTS.md, secure MCP servers, kagent on Kubernetes, durable agents with Dapr, OpenTelemetry tracing. Lesson 1 of each is free; Pro unlocks every course, new ones included. Cancel anytime.",
+    ctaLabel: "Watch lesson 1 free →",
+    href: "https://www.copypastelearn.com/academy",
+    utmCampaign: "copypastelearn-pro",
+  },
 };
 
 export type Topic = "ai_coding" | "gpu_ai_infra" | "aap" | "ansible" | "rhel";
@@ -163,7 +179,7 @@ export function topicOfferFor(slug: string, category: string, tags: string[] = [
   const cluster = topicCluster(category, tags);
 
   if (cluster === "claude_code" || AI_CODING.test(text) || COPILOT_TAG.test(text)) {
-    return { topic: "ai_coding", offers: ["leanpub_claude_code"] };
+    return { topic: "ai_coding", offers: ["leanpub_claude_code", "copypastelearn_pro"] };
   }
   if (cluster === "gpu_kubernetes" || (cluster !== "ansible_automation" && GPU_TERMS.test(text))) {
     return { topic: "gpu_ai_infra", offers: ["gpu_cluster_review", "leanpub_kubernetes_ai"] };

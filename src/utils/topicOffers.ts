@@ -31,6 +31,13 @@
  * one yearly Pro sale ($300) came from lucaberton.com to /academy, while the
  * site sent only 3 sessions there: Pro had no place in the posts at all.
  *
+ * Why the Codex course (Dec 2026): "codex login --device-auth" is the largest
+ * search topic of the site with no product behind it (about 4,850 impressions
+ * in 28 days, nearly all on one post). "Codex CLI for Engineers" went live on
+ * CopyPasteLearn on 5 Dec 2026; its first lesson is that sign-in and is free,
+ * the other six need Pro. The offer is used by the plan of that post
+ * (postCtaPlans.ts), not by a topic.
+ *
  * Every ebook card also links to the book's Leanpub team packs (3–25 copies):
  * offer_click with team=true, utm_content=<placement>-team (teamHref).
  *
@@ -51,7 +58,8 @@ export type OfferId =
   | "leanpub_ansible_examples"
   | "gpu_cluster_review"
   | "aap_upgrade_review"
-  | "copypastelearn_pro";
+  | "copypastelearn_pro"
+  | "copypastelearn_codex";
 
 export interface TopicOffer {
   id: OfferId;
@@ -140,6 +148,15 @@ export const OFFERS: Record<OfferId, TopicOffer> = {
     ctaLabel: "Watch lesson 1 free →",
     href: "https://www.copypastelearn.com/academy",
     utmCampaign: "copypastelearn-pro",
+  },
+  copypastelearn_codex: {
+    id: "copypastelearn_codex",
+    eyebrow: "Video course · first lesson free",
+    title: "Codex CLI for Engineers",
+    body: "Seven short lessons on OpenAI's Codex CLI: sign in on any machine, keep the agent inside a sandbox with approvals, write an AGENTS.md, add MCP servers, and run it unattended with a record. Lesson 1 is this sign-in, with the checks for the device-code page.",
+    ctaLabel: "Watch lesson 1 free →",
+    href: "https://www.copypastelearn.com/courses/codex-cli-for-engineers/lessons/sign-in-anywhere",
+    utmCampaign: "copypastelearn-codex",
   },
 };
 

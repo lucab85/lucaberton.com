@@ -14,7 +14,11 @@
  *                 Clicks fire offer_click.
  *   single        one softer offer for an individual-user problem, right after
  *                 the fix: the "Claude Code Masterclass" ebook on Leanpub
- *                 (TopicOfferBox, offers from src/utils/topicOffers.ts).
+ *                 (TopicOfferBox, offers from src/utils/topicOffers.ts). The
+ *                 Codex device-code post leads with the free first lesson of
+ *                 "Codex CLI for Engineers" on CopyPasteLearn (live since
+ *                 5 Dec 2026: that lesson is the post's topic on video), with
+ *                 the ebook next to it.
  *
  * Why (Search Console and GA4, 28 days to 25-27 Nov 2026): these four posts
  * bring ~830 organic sessions per 28 days, but 15 of 1,096 pageviews reached a
@@ -84,8 +88,8 @@ export const postCtaPlans: Record<string, PostCtaPlan> = {
   },
   "codex-device-code-auth-chatgpt-security-2026": {
     kind: "single",
-    offers: ["leanpub_claude_code"],
-    headline: "Logged in? Go further with AI coding agents",
+    offers: ["copypastelearn_codex", "leanpub_claude_code"],
+    headline: "Logged in? Go further with Codex CLI",
     afterSection: "run-the-login-again",
   },
 };

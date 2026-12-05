@@ -188,7 +188,7 @@ switch the rest off.
 | `claude-code-remote-control-enable-2026` | `team_rollout` | `TeamRolloutBox` right before the H2 after `how-an-admin-enables-it` |
 | `fix-claude-code-subscription-disabled-copilot-credit-limit` | `team_rollout` | `TeamRolloutBox` right before the H2 after `fix-claude-code-subscription-access-disabled` |
 | `claude-code-econnreset-fix` | `single` | the "Claude Code Masterclass" ebook (`TopicOfferBox`) after `fix-it-in-this-order` |
-| `codex-device-code-auth-chatgpt-security-2026` | `single` | the same ebook after `run-the-login-again` |
+| `codex-device-code-auth-chatgpt-security-2026` | `single` | two offers after `run-the-login-again`: the free first lesson of "Codex CLI for Engineers" on CopyPasteLearn (`copypastelearn_codex`, `utm_campaign=copypastelearn-codex`, since 5 Dec 2026), then the same ebook |
 
 The team-rollout box also offers the ebook, before the Guardrails Pack. The box fires `offer_click` with `placement=post_solution`. Outbound links
 carry `utm_source=lucaberton.com&utm_medium=referral&utm_campaign=claude-code-teams&utm_content=<post slug>`

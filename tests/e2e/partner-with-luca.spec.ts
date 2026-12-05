@@ -40,6 +40,30 @@ test.describe('partner with Luca', () => {
     }
   });
 
+  test('tracks Screenpipe affiliate links with an upfront disclosure', async ({ page }) => {
+    for (const [path, placement] of [
+      ['/partner-with-luca/', 'related_offer'],
+      ['/blog/claude-code-complete-guide-hooks-mcp-sdk-2026/', 'inline'],
+    ]) {
+      await page.goto(path, { waitUntil: 'domcontentloaded' });
+      const link = page.locator('a[data-tp-offer-id="screenpipe_affiliate"]');
+      await expect(link).toHaveCount(1);
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute('href', 'https://go.screenpi.pe/luca-berton');
+      await expect(link).toHaveAttribute('rel', /\bsponsored\b/);
+      await expect(link).toHaveAttribute('data-track-event', 'affiliate_click');
+      await expect(link).toHaveAttribute('data-tp-company', 'screenpipe');
+      await expect(link).toHaveAttribute('data-tp-offer-type', 'affiliate');
+      await expect(link).toHaveAttribute('data-tp-cta-position', placement);
+      const disclosure = page.locator('[aria-label="Affiliate disclosure"]').first();
+      await expect(disclosure).toBeVisible();
+      expect(await disclosure.evaluate((el) => {
+        const target = document.querySelector('a[data-tp-offer-id="screenpipe_affiliate"]');
+        return !!target && !!(el.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING);
+      })).toBe(true);
+    }
+  });
+
   test('tracks the MRPeasy affiliate partner link', async ({ page }) => {
     await page.goto('/partner-with-luca/', { waitUntil: 'domcontentloaded' });
     const link = page.locator('#commercial-partners a[data-tp-offer-id="mrpeasy_affiliate"]');

@@ -40,6 +40,22 @@ test.describe('partner with Luca', () => {
     }
   });
 
+  test('does not expose AEO Action without a verified customer referral URL', async ({ page }) => {
+    await page.goto('/partner-with-luca/', { waitUntil: 'domcontentloaded' });
+    const link = page.locator('#commercial-partners a[data-tp-offer-id="aeo_action_affiliate"]');
+    // Default CI/build intentionally has no customer referral URL configured.
+    if (!process.env.PUBLIC_AEO_ACTION_REFERRAL_URL) {
+      await expect(link).toHaveCount(0);
+    } else if (await link.count()) {
+      await expect(link).toHaveCount(1);
+      await expect(link).toHaveAttribute('rel', /\\bsponsored\\b/);
+      await expect(link).toHaveAttribute('data-track-event', 'affiliate_click');
+      await expect(link).toHaveAttribute('data-tp-company', 'aeo_action');
+      await expect(link).not.toHaveAttribute('href', /\\/o\\/v6LkEccOem8AAoFz8wDTmA/);
+      await expect(page.locator('[aria-label="Affiliate disclosure"]').first()).toBeVisible();
+    }
+  });
+
   test('tracks the MRPeasy affiliate partner link', async ({ page }) => {
     await page.goto('/partner-with-luca/', { waitUntil: 'domcontentloaded' });
     const link = page.locator('#commercial-partners a[data-tp-offer-id="mrpeasy_affiliate"]');

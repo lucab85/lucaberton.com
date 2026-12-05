@@ -88,7 +88,11 @@ async function expectNoStack(page: Page, { doctorStrip = false }: { doctorStrip?
     await expect(page.locator('#udienza-slot')).toHaveCount(0);
   }
   await expect(page.locator('[data-sales-offers]')).toHaveCount(0);
-  await expect(page.locator('#article-content a[href^="https://www.copypastelearn.com/courses/"]')).toHaveCount(0);
+  // No generic course card. A focused offer may point at a course (the Codex post: the free first lesson of
+  // "Codex CLI for Engineers"); such a link is a tracked offer_click of the offer box and is checked by its own test.
+  await expect(
+    page.locator('#article-content a[href^="https://www.copypastelearn.com/courses/"]:not([data-track-event="offer_click"])'),
+  ).toHaveCount(0);
 }
 
 const TEAM_POSTS = [

@@ -3,7 +3,8 @@ import { test, expect, type Page } from '@playwright/test';
 /**
  * Focused CTAs (src/utils/postCtaPlans.ts, src/utils/topicOffers.ts): the two
  * org-policy posts show one team-rollout box right after the fix, the two
- * individual-user posts show the Claude Code Masterclass ebook after the fix,
+ * individual-user posts show the Claude Code Masterclass ebook after the fix
+ * (the Codex post with the free first lesson of the Codex course before it),
  * topic posts end with their default offer, and none of them carries the
  * usual stack (topic banner, sticky bar, doctor strip, product banner,
  * newsletter card, course card, paid-offer cards).
@@ -87,7 +88,11 @@ async function expectNoStack(page: Page, { doctorStrip = false }: { doctorStrip?
     await expect(page.locator('#udienza-slot')).toHaveCount(0);
   }
   await expect(page.locator('[data-sales-offers]')).toHaveCount(0);
-  await expect(page.locator('#article-content a[href^="https://www.copypastelearn.com/courses/"]')).toHaveCount(0);
+  // No generic course card. A focused offer may point at a course (the Codex post: the free first lesson of
+  // "Codex CLI for Engineers"); such a link is a tracked offer_click of the offer box and is checked by its own test.
+  await expect(
+    page.locator('#article-content a[href^="https://www.copypastelearn.com/courses/"]:not([data-track-event="offer_click"])'),
+  ).toHaveCount(0);
 }
 
 const TEAM_POSTS = [
@@ -195,31 +200,47 @@ test.describe('team-rollout box on the org-policy posts', () => {
 });
 
 const SINGLE_POSTS = [
-  { slug: 'claude-code-econnreset-fix', fix: 'fix-it-in-this-order' },
-  { slug: 'codex-device-code-auth-chatgpt-security-2026', fix: 'run-the-login-again' },
+  { slug: 'claude-code-econnreset-fix', fix: 'fix-it-in-this-order', offers: ['leanpub_claude_code'], campaigns: ['leanpub-claude-code'] },
+  // Since 5 Dec 2026 the Codex post leads with the free first lesson of "Codex CLI for Engineers" on CopyPasteLearn
+  // (that lesson is the post's topic on video); the ebook stays next to it.
+  {
+    slug: 'codex-device-code-auth-chatgpt-security-2026',
+    fix: 'run-the-login-again',
+    offers: ['copypastelearn_codex', 'leanpub_claude_code'],
+    campaigns: ['copypastelearn-codex', 'leanpub-claude-code'],
+  },
 ];
 
 test.describe('one softer offer on the individual-user posts', () => {
-  for (const { slug, fix } of SINGLE_POSTS) {
-    test(`${slug}: the Claude Code Masterclass ebook after the fix, nothing else`, async ({ page }) => {
+  for (const { slug, fix, offers, campaigns } of SINGLE_POSTS) {
+    test(`${slug}: the offer box after the fix (${offers.join(' + ')}), nothing else`, async ({ page }) => {
       await page.goto(`/blog/${slug}/`, { waitUntil: 'domcontentloaded' });
       await expectNoStack(page);
       await expect(page.locator(BOX)).toHaveCount(0);
       await expect(page.locator('aside[data-product-banner]')).toHaveCount(0);
       await expect(page.locator('form.newsletter-inline')).toHaveCount(0);
       await expect(page.locator(TOPIC_BOX)).toHaveCount(1);
-      const link = page.locator(`${TOPIC_BOX} ${MAIN}`);
-      await expect(link).toHaveCount(1);
+      const links = page.locator(`${TOPIC_BOX} ${MAIN}`);
+      await expect(links).toHaveCount(offers.length);
+      for (const [i, offer] of offers.entries()) {
+        await expect(links.nth(i)).toHaveAttribute('data-tp-offer', offer);
+        await expect(links.nth(i)).toHaveAttribute('data-tp-placement', 'post_solution');
+        expectUtm((await links.nth(i).getAttribute('href'))!, campaigns[i], slug);
+      }
+      if (offers.includes('copypastelearn_codex')) {
+        const course = page.locator(`${TOPIC_BOX} ${MAIN}[data-tp-offer="copypastelearn_codex"]`);
+        await expect(course).toContainText('Watch lesson 1 free');
+        const target = new URL((await course.getAttribute('href'))!);
+        expect(target.origin + target.pathname).toBe('https://www.copypastelearn.com/courses/codex-cli-for-engineers/lessons/sign-in-anywhere');
+      }
       await expectCovers(page, TOPIC_BOX, ['Claude Code Masterclass']);
+      const link = page.locator(`${TOPIC_BOX} ${MAIN}[data-tp-offer="leanpub_claude_code"]`);
       await expect(link).toContainText('Get the ebook');
       const team = page.locator(`${TOPIC_BOX} ${TEAM}`);
       await expect(team).toHaveCount(1);
       await expect(team).toHaveAttribute('data-tp-offer', 'leanpub_claude_code');
       await expect(team).toHaveAttribute('data-tp-placement', 'post_solution');
       expectTeamLink((await team.getAttribute('href'))!, 'claude-code', 'leanpub-claude-code', 'post_solution');
-      await expect(link).toHaveAttribute('data-tp-offer', 'leanpub_claude_code');
-      await expect(link).toHaveAttribute('data-tp-placement', 'post_solution');
-      expectUtm((await link.getAttribute('href'))!, 'leanpub-claude-code', slug);
       const placed = await page.evaluate(({ fix, box }) => {
         const b = document.querySelector(box)!;
         const f = document.getElementById(fix)!;

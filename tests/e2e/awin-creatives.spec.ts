@@ -8,6 +8,7 @@ const doTextOffers = [
   { slug: 'finops-ai-gpu-workloads-cost-optimization-2026', campaign: 'serverless_inference', id: '4774289', group: '604641' },
   { slug: 'install-k3s-ubuntu', campaign: 'droplets', id: '4736629', group: '601069' },
   { slug: 'hermes-agent-low-memory-vps-troubleshooting', campaign: 'droplets', id: '4736629', group: '601069' },
+  { slug: 'fine-tuning-vs-rag-vs-prompt-engineering', campaign: 'gradient_ai', id: '4757510', group: '603194' },
 ];
 
 for (const offer of doTextOffers) {
